@@ -145,9 +145,9 @@ export default function AdminOverview() {
           <ResponsiveContainer width="100%" height={200}>
             <LineChart data={chartData}>
               <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-              <XAxis dataKey="date" tick={{ fontSize: 11, fontFamily: "Montserrat" }} />
-              <YAxis tick={{ fontSize: 11, fontFamily: "Montserrat" }} tickFormatter={(v) => `₦${(v / 1000).toFixed(0)}k`} />
-              <Tooltip formatter={(v: number) => formatPrice(v)} labelStyle={{ fontFamily: "Montserrat" }} />
+              <XAxis dataKey="date" tick={{ fontSize: 11, fontFamily: "var(--app-font-sans)" }} />
+              <YAxis tick={{ fontSize: 11, fontFamily: "var(--app-font-sans)" }} tickFormatter={(v) => `₦${(v / 1000).toFixed(0)}k`} />
+              <Tooltip formatter={(v: number) => formatPrice(v)} labelStyle={{ fontFamily: "var(--app-font-sans)" }} />
               <Line type="monotone" dataKey="revenue" stroke="#E8192C" strokeWidth={2} dot={{ r: 3, fill: "#E8192C" }} />
             </LineChart>
           </ResponsiveContainer>
@@ -157,9 +157,9 @@ export default function AdminOverview() {
           <ResponsiveContainer width="100%" height={200}>
             <BarChart data={chartData}>
               <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-              <XAxis dataKey="date" tick={{ fontSize: 11, fontFamily: "Montserrat" }} />
-              <YAxis tick={{ fontSize: 11, fontFamily: "Montserrat" }} allowDecimals={false} />
-              <Tooltip labelStyle={{ fontFamily: "Montserrat" }} />
+              <XAxis dataKey="date" tick={{ fontSize: 11, fontFamily: "var(--app-font-sans)" }} />
+              <YAxis tick={{ fontSize: 11, fontFamily: "var(--app-font-sans)" }} allowDecimals={false} />
+              <Tooltip labelStyle={{ fontFamily: "var(--app-font-sans)" }} />
               <Bar dataKey="orders" fill="#E8192C" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
