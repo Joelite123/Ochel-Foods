@@ -577,7 +577,7 @@ export default function CartPanel() {
         const { error: itemsErr } = await supabase.from("order_items").insert(
           snapshotItems.map((i) => ({
             order_id: orderId,
-            product_id: i.productId || null,
+            product_id: i.category === "combos" ? null : (i.productId || null),
             product_name: i.name,
             size: i.size || null,
             price: i.price,

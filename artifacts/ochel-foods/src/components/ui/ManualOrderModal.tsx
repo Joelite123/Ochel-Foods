@@ -47,6 +47,7 @@ type DBCombo = {
   image_url: string | null;
   combo_price: number;
   original_price: number;
+  includes: string[];
   is_active: boolean;
 };
 
@@ -137,7 +138,7 @@ export default function ManualOrderModal({ onClose, onOrderCreated }: Props) {
               imageUrl: c.image_url ?? "",
               comboPrice: c.combo_price,
               originalPrice: c.original_price ?? c.combo_price,
-              includes: [],
+              includes: c.includes ?? [],
             }))
           );
         }
@@ -248,6 +249,7 @@ export default function ManualOrderModal({ onClose, onOrderCreated }: Props) {
         productId: combo.id,
         name: combo.name,
         category: "combos",
+        size: combo.includes.join(" + "),
         price: combo.comboPrice,
         quantity: 1,
       },
@@ -325,7 +327,7 @@ export default function ManualOrderModal({ onClose, onOrderCreated }: Props) {
       const { error: itemsErr } = await supabase.from("order_items").insert(
         cartItems.map((i) => ({
           order_id: newOrderId,
-          product_id: i.productId || null,
+          product_id: i.category === "combos" ? null : (i.productId || null),
           product_name: i.name,
           size: i.size || null,
           price: i.price,
