@@ -311,7 +311,7 @@ function exportCSV(orders: OrderWithItems[]) {
         lineTotal,
         Number(o.subtotal),
         Number(o.delivery_fee),
-        Number(o.discount_amount),
+        Number(o.discount_amount) - Number(o.referral_wallet_used),
         Number(o.referral_wallet_used),
         Number(o.total),
         o.promo_code ?? "",
@@ -343,6 +343,7 @@ function printOrderPDF(order: OrderWithItems) {
     toast.error("Pop-up blocked. Allow pop-ups for this site to print orders.");
     return;
   }
+  const promoDiscount = Number(order.discount_amount) - Number(order.referral_wallet_used);
   const itemRows = (order.order_items || [])
     .map(
       (i) =>
@@ -416,7 +417,7 @@ function printOrderPDF(order: OrderWithItems) {
     <div class="totals">
       <div class="total-row"><span>Subtotal</span><span>₦${Number(order.subtotal).toLocaleString("en-NG")}</span></div>
       <div class="total-row"><span>Delivery Fee</span><span>₦${Number(order.delivery_fee).toLocaleString("en-NG")}</span></div>
-      ${Number(order.discount_amount) > 0 ? `<div class="total-row" style="color:#22c55e"><span>Discount${order.promo_code ? ` (${order.promo_code})` : ""}</span><span>-₦${Number(order.discount_amount).toLocaleString("en-NG")}</span></div>` : ""}
+      ${promoDiscount > 0 ? `<div class="total-row" style="color:#22c55e"><span>Discount${order.promo_code ? ` (${order.promo_code})` : ""}</span><span>-₦${promoDiscount.toLocaleString("en-NG")}</span></div>` : ""}
       ${Number(order.referral_wallet_used) > 0 ? `<div class="total-row" style="color:#22c55e"><span>Wallet Used</span><span>-₦${Number(order.referral_wallet_used).toLocaleString("en-NG")}</span></div>` : ""}
       <div class="total-row grand"><span>Total</span><span>₦${Number(order.total).toLocaleString("en-NG")}</span></div>
     </div>
@@ -1310,10 +1311,10 @@ export default function AdminOrders() {
               <div className="bg-gray-50 rounded-xl p-4 text-sm font-[Montserrat] space-y-1">
                 <div className="flex justify-between"><span className="text-gray-500">Subtotal</span><span>{formatPrice(Number(selected.subtotal))}</span></div>
                 <div className="flex justify-between"><span className="text-gray-500">Delivery fee</span><span>{formatPrice(Number(selected.delivery_fee))}</span></div>
-                {selected.discount_amount > 0 && (
+                {Number(selected.discount_amount) - Number(selected.referral_wallet_used) > 0 && (
                   <div className="flex justify-between text-green-600">
                     <span>Discount{selected.promo_code ? ` (${selected.promo_code})` : ""}</span>
-                    <span>-{formatPrice(Number(selected.discount_amount))}</span>
+                    <span>-{formatPrice(Number(selected.discount_amount) - Number(selected.referral_wallet_used))}</span>
                   </div>
                 )}
                 {selected.referral_wallet_used > 0 && (

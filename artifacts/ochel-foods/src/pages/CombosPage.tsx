@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
-import { comboDealProducts, formatPrice } from "@/data/menuData";
+import { formatPrice } from "@/data/menuData";
 import type { ComboProduct } from "@/data/menuData";
 import ComboCard from "@/components/ui/ComboCard";
 import { supabase } from "@/lib/supabase";
@@ -20,22 +20,29 @@ function dbToCombo(c: DBCombo): ComboProduct {
 }
 
 export default function CombosPage() {
-  const [combos, setCombos] = useState<ComboProduct[]>(comboDealProducts);
+  const [combos, setCombos] = useState<ComboProduct[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
-    supabase
-      .from("combos")
-      .select("*")
-      .eq("is_active", true)
-      .order("sort_order")
-      .order("created_at")
-      .then(({ data }) => {
-        if (data && data.length > 0) {
-          setCombos((data as DBCombo[]).map(dbToCombo));
-        }
+    const loadCombos = async () => {
+      try {
+        const { data, error } = await supabase
+          .from("combos")
+          .select("*")
+          .eq("is_active", true)
+          .order("sort_order")
+          .order("created_at");
+        if (error) throw error;
+        setCombos(((data ?? []) as DBCombo[]).map(dbToCombo));
+      } catch (error: unknown) {
+        console.error("Failed to load combo offers:", error);
+        setLoadError(true);
+      } finally {
         setLoaded(true);
-      });
+      }
+    };
+    void loadCombos();
   }, []);
 
   const totalSavings = combos.reduce(
@@ -61,8 +68,10 @@ export default function CombosPage() {
 
       {/* Combo list */}
       <section className="max-w-3xl mx-auto px-4 py-10 sm:py-14">
-        {!loaded && combos.length === 0 ? (
+        {!loaded ? (
           <div className="text-center py-16 text-gray-400 font-[Montserrat]">Loading offers…</div>
+        ) : loadError ? (
+          <p className="text-center py-16 text-gray-400 font-[Montserrat]">Could not load offers, please refresh</p>
         ) : (
           <div className="flex flex-col gap-5">
             {combos.map((combo, idx) => (

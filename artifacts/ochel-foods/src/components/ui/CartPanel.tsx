@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 
 import { supabase } from "@/lib/supabase";
-import type { DBPromotion } from "@/lib/supabase";
+import type { DBOrder, DBOrderItem, DBPromotion } from "@/lib/supabase";
 import { getActivePromos } from "@/lib/promosCache";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import {
@@ -34,6 +34,104 @@ function toDateStr(d: Date): string {
   const month = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+const PENDING_ORDERS_KEY = "pendingOrders";
+const PENDING_ORDER_MESSAGE = "Order is saved on this device and will retry. Please keep the WhatsApp message.";
+const MAX_SAVE_RETRIES = 3;
+const SAVE_RETRY_DELAY_MS = 500;
+
+type PendingOrder = {
+  order: Omit<DBOrder, "created_at" | "updated_at">;
+  items: (Omit<DBOrderItem, "id" | "product_id"> & { id: string; product_id: string | null })[];
+  orderSaved: boolean;
+};
+
+function waitForSaveRetry() {
+  return new Promise((resolve) => setTimeout(resolve, SAVE_RETRY_DELAY_MS));
+}
+
+async function insertWithRetries(
+  table: "orders" | "order_items",
+  insert: () => PromiseLike<{ error: { code: string; message: string } | null }>,
+): Promise<boolean> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= MAX_SAVE_RETRIES; attempt++) {
+    try {
+      const { error } = await insert();
+      if (!error || error.code === "23505") return true;
+      lastError = error;
+    } catch (error: unknown) {
+      lastError = error;
+    }
+    if (attempt < MAX_SAVE_RETRIES) await waitForSaveRetry();
+  }
+  console.error(`[CartPanel] ${table} insert failed after retries:`, lastError);
+  return false;
+}
+
+function readPendingOrders(): PendingOrder[] {
+  const saved = localStorage.getItem(PENDING_ORDERS_KEY);
+  if (!saved) return [];
+  const parsed: unknown = JSON.parse(saved);
+  if (!Array.isArray(parsed)) throw new Error("Pending orders storage is invalid");
+  return parsed as PendingOrder[];
+}
+
+function writePendingOrders(pendingOrders: PendingOrder[]) {
+  if (pendingOrders.length) {
+    localStorage.setItem(PENDING_ORDERS_KEY, JSON.stringify(pendingOrders));
+  } else {
+    localStorage.removeItem(PENDING_ORDERS_KEY);
+  }
+}
+
+async function savePendingOrder(pendingOrder: PendingOrder): Promise<PendingOrder | null> {
+  let orderSaved = pendingOrder.orderSaved;
+  if (!orderSaved) {
+    orderSaved = await insertWithRetries(
+      "orders",
+      () => supabase.from("orders").insert(pendingOrder.order),
+    );
+    if (!orderSaved) return { ...pendingOrder, orderSaved: false };
+  }
+
+  if (pendingOrder.items.length) {
+    const itemsSaved = await insertWithRetries(
+      "order_items",
+      () => supabase.from("order_items").insert(pendingOrder.items),
+    );
+    if (!itemsSaved) return { ...pendingOrder, orderSaved: true };
+  }
+
+  return null;
+}
+
+async function retryPendingOrders() {
+  let pendingOrders: PendingOrder[];
+  try {
+    pendingOrders = readPendingOrders();
+  } catch (error: unknown) {
+    console.error("[CartPanel] Failed to read pending orders:", error);
+    toast.error("A saved order could not be retried. Please keep the WhatsApp message.");
+    return;
+  }
+  if (!pendingOrders.length) return;
+
+  const remainingOrders: PendingOrder[] = [];
+  for (const pendingOrder of pendingOrders) {
+    const remainingOrder = await savePendingOrder(pendingOrder);
+    if (remainingOrder) remainingOrders.push(remainingOrder);
+  }
+
+  try {
+    writePendingOrders(remainingOrders);
+  } catch (error: unknown) {
+    console.error("[CartPanel] Failed to update pending orders:", error);
+    toast.error(PENDING_ORDER_MESSAGE);
+    return;
+  }
+  if (remainingOrders.length) toast.error(PENDING_ORDER_MESSAGE);
 }
 
 export function normalizePhone(phone?: string | null): string {
@@ -181,6 +279,10 @@ export default function CartPanel() {
   const [promoMsgValid, setPromoMsgValid] = useState<boolean | null>(null);
 
   useEffect(() => {
+    void retryPendingOrders();
+  }, []);
+
+  useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       if (zoneDropdownRef.current && !zoneDropdownRef.current.contains(e.target as Node)) {
         setZoneOpen(false);
@@ -282,6 +384,28 @@ export default function CartPanel() {
     setPromoIsAuto(true);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoPromo, subtotal]);
+
+  useEffect(() => {
+    if (!promoApplied || promoIsAuto) return;
+    const applicableProductIds = promoApplied.applicable_product_ids;
+    const hasEligibleItems = applicableProductIds?.length
+      ? items.some((item) => applicableProductIds.includes(item.productId))
+      : items.length > 0;
+    if (
+      (promoApplied.min_order_amount !== null && subtotal < promoApplied.min_order_amount) ||
+      !hasEligibleItems
+    ) {
+      setPromoApplied(null);
+      setPromoDiscount(0);
+      setPromoIsAuto(false);
+      setPromoCode("");
+      setPromoMsg("Promo removed: cart no longer qualifies");
+      setPromoMsgValid(false);
+      return;
+    }
+    setPromoDiscount(computePromoDiscount(promoApplied, subtotal));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, subtotal, promoApplied, promoIsAuto]);
 
   // Date validation helpers
   const isDateClosed = (dateStr: string): boolean => {
@@ -567,29 +691,33 @@ export default function CartPanel() {
       referral_code_used: null,
     };
 
-    // Save directly to Supabase
-    try {
-      const { error: orderErr } = await supabase
-        .from("orders")
-        .insert({ id: orderId, ...orderPayload, status: "unpaid" });
+    const pendingOrder: PendingOrder = {
+      order: { id: orderId, ...orderPayload, status: "unpaid" },
+      items: snapshotItems.map((i) => ({
+        id: crypto.randomUUID(),
+        order_id: orderId,
+        product_id: i.category === "combos" ? null : (i.productId || null),
+        product_name: i.name,
+        size: i.size || null,
+        price: i.price,
+        quantity: i.quantity,
+        extras: i.extras || null,
+        removed_ingredients: i.removedIngredients || null,
+        note: i.note || null,
+      })),
+      orderSaved: false,
+    };
 
-      if (!orderErr && snapshotItems.length) {
-        const { error: itemsErr } = await supabase.from("order_items").insert(
-          snapshotItems.map((i) => ({
-            order_id: orderId,
-            product_id: i.category === "combos" ? null : (i.productId || null),
-            product_name: i.name,
-            size: i.size || null,
-            price: i.price,
-            quantity: i.quantity,
-            extras: i.extras || null,
-            removed_ingredients: i.removedIngredients || null,
-            note: i.note || null,
-          }))
-        );
-        if (itemsErr) console.error("[CartPanel] order_items insert failed:", itemsErr.message);
+    const failedOrder = await savePendingOrder(pendingOrder);
+    if (failedOrder) {
+      try {
+        writePendingOrders([...readPendingOrders(), failedOrder]);
+        toast.error(PENDING_ORDER_MESSAGE);
+      } catch (error: unknown) {
+        console.error("[CartPanel] Failed to store order for retry:", error);
+        toast.error("Order could not be saved on this device. Please keep the WhatsApp message.");
       }
-    } catch { /* ignore */ }
+    }
 
     /* Save delivery defaults to profile */
     if (user?.id && !isPickup && form.address) {
