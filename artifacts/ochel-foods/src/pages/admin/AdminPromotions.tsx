@@ -3,6 +3,7 @@ import { Plus, Pencil, Trash2, X, Upload, Tag, ToggleLeft, ToggleRight, Gift, Se
 import { supabase, DBPromotion } from "@/lib/supabase";
 import { formatPrice } from "@/data/menuData";
 import { toast } from "sonner";
+import PinGuard from "@/components/ui/PinGuard";
 
 type SimpleProduct = { id: string; name: string; base_price: number; category_id: string };
 
@@ -159,6 +160,7 @@ export default function AdminPromotions() {
   const now = new Date();
 
   return (
+    <PinGuard title="Promotions" sessionKey="promotions">
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
@@ -490,5 +492,6 @@ export default function AdminPromotions() {
         </div>
       )}
     </div>
+    </PinGuard>
   );
 }

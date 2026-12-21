@@ -18,6 +18,24 @@ type ProductPeriod = "today" | "week" | "month" | "all";
 type OrderWithItems = DBOrder & { order_items: DBOrderItem[] };
 
 /* ── helpers ── */
+async function fetchAllPages<T>(
+  fetchPage: (from: number, to: number) => PromiseLike<{
+    data: T[] | null;
+    error: { message: string } | null;
+  }>,
+): Promise<T[]> {
+  const pageSize = 1000;
+  const allRows: T[] = [];
+
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await fetchPage(from, from + pageSize - 1);
+    if (error) throw error;
+    const page = data ?? [];
+    allRows.push(...page);
+    if (page.length < pageSize) return allRows;
+  }
+}
+
 const HOURS = Array.from({ length: 24 }, (_, i) => {
   const label = i === 0 ? "12 AM" : i < 12 ? `${i} AM` : i === 12 ? "12 PM" : `${i - 12} PM`;
   return { hour: i, label };
@@ -66,54 +84,77 @@ export default function AdminAnalytics() {
       const days = period === "7d" ? 7 : period === "30d" ? 30 : 90;
       const since = new Date(); since.setDate(since.getDate() - days);
 
-      const [{ data: ordersData, error: ordersErr }, { data: visitsData }] = await Promise.all([
-        supabase
-          .from("orders")
-          .select("*")
-          .gte("created_at", since.toISOString())
-          .order("created_at"),
-        supabase
-          .from("site_visits")
-          .select("visited_at")
-          .gte("visited_at", since.toISOString()),
-      ]);
+      try {
+        const [ordersData, visitsData] = await Promise.all([
+          fetchAllPages<DBOrder>((from, to) =>
+            supabase
+              .from("orders")
+              .select("*")
+              .gte("created_at", since.toISOString())
+              .order("created_at")
+              .order("id")
+              .range(from, to)
+              .then(({ data, error }) => ({ data: data as DBOrder[] | null, error }))
+          ),
+          fetchAllPages<{ visited_at: string }>((from, to) =>
+            supabase
+              .from("site_visits")
+              .select("visited_at")
+              .gte("visited_at", since.toISOString())
+              .order("visited_at")
+              .order("id")
+              .range(from, to)
+              .then(({ data, error }) => ({ data: data as { visited_at: string }[] | null, error }))
+          ),
+        ]);
 
-      if (ordersErr) toast.error("Could not load analytics data");
-      if (ordersData) setOrders(ordersData as DBOrder[]);
+        setOrders(ordersData);
 
-      const visitMap = new Map<string, number>();
-      for (let i = days - 1; i >= 0; i--) {
-        const d = new Date(); d.setDate(d.getDate() - i); d.setHours(0, 0, 0, 0);
-        const key = d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-        visitMap.set(key, 0);
-      }
-      if (visitsData) {
-        visitsData.forEach((v: { visited_at: string }) => {
+        const visitMap = new Map<string, number>();
+        for (let i = days - 1; i >= 0; i--) {
+          const d = new Date(); d.setDate(d.getDate() - i); d.setHours(0, 0, 0, 0);
+          const key = d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+          visitMap.set(key, 0);
+        }
+        visitsData.forEach((v) => {
           const key = new Date(v.visited_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
           if (visitMap.has(key)) visitMap.set(key, (visitMap.get(key) ?? 0) + 1);
         });
         setTotalVisits(visitsData.length);
-      } else {
-        setTotalVisits(0);
+        setVisitData(Array.from(visitMap.entries()).map(([date, visits]) => ({ date, visits })));
+      } catch (error: unknown) {
+        console.error("[AdminAnalytics] Could not load analytics data:", error);
+        toast.error("Could not load analytics data");
+      } finally {
+        setLoading(false);
       }
-      setVisitData(Array.from(visitMap.entries()).map(([date, visits]) => ({ date, visits })));
-      setLoading(false);
     };
-    load();
+    void load();
   }, [period]);
 
   /* ── All-orders fetch (powers new sections) — loaded once ── */
   useEffect(() => {
-    setAllLoading(true);
-    supabase
-      .from("orders")
-      .select("*, order_items(*)")
-      .order("created_at", { ascending: false })
-      .then(({ data, error }) => {
-        if (error) toast.error("Could not load product analytics");
-        if (data) setAllOrders(data as OrderWithItems[]);
+    const loadAllOrders = async () => {
+      setAllLoading(true);
+      try {
+        const data = await fetchAllPages<OrderWithItems>((from, to) =>
+          supabase
+            .from("orders")
+            .select("*, order_items(*)")
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(from, to)
+            .then(({ data, error }) => ({ data: data as OrderWithItems[] | null, error }))
+        );
+        setAllOrders(data);
+      } catch (error: unknown) {
+        console.error("[AdminAnalytics] Could not load product analytics:", error);
+        toast.error("Could not load product analytics");
+      } finally {
         setAllLoading(false);
-      });
+      }
+    };
+    void loadAllOrders();
   }, []);
 
   /* ── Revenue-counted subsets: exclude cancelled and unpaid only ── */

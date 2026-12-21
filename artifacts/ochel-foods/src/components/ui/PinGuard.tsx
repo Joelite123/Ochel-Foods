@@ -10,6 +10,8 @@ interface PinGuardProps {
   children: ReactNode;
   /** Shown as "<title> Locked" in the overlay heading */
   title?: string;
+  /** Optional key to store this guard's unlock separately from other guards */
+  sessionKey?: string;
 }
 
 /**
@@ -17,15 +19,16 @@ interface PinGuardProps {
  *
  * - While locked: shows the PIN entry card; children are never rendered.
  * - Once the correct PIN is accepted: stores a flag in sessionStorage and
- *   renders children. The session flag persists until the tab is closed or
- *   the browser is restarted — no additional prompts for either protected page.
+ *   renders children. A sessionKey scopes the flag to one guard; without it,
+ *   the existing shared flag is used. Flags persist until the tab is closed.
  * - The PIN itself never travels to the frontend; only a {success: true/false}
  *   response is returned by the backend.
  */
-export default function PinGuard({ children, title = "Business Overview" }: PinGuardProps) {
+export default function PinGuard({ children, title = "Business Overview", sessionKey }: PinGuardProps) {
   const [, navigate] = useLocation();
+  const unlockKey = sessionKey ? `${SESSION_KEY}_${sessionKey}` : SESSION_KEY;
   const [unlocked, setUnlocked] = useState(
-    () => sessionStorage.getItem(SESSION_KEY) === "true"
+    () => sessionStorage.getItem(unlockKey) === "true"
   );
   const [digits, setDigits] = useState(["", "", "", ""]);
   const [error, setError] = useState("");
@@ -50,7 +53,7 @@ export default function PinGuard({ children, title = "Business Overview" }: PinG
       });
       if (fnError) throw fnError;
       if (data.success) {
-        sessionStorage.setItem(SESSION_KEY, "true");
+        sessionStorage.setItem(unlockKey, "true");
         setUnlocked(true);
       } else {
         setError("Incorrect PIN. Please try again.");

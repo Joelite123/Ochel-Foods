@@ -106,6 +106,19 @@ export default function LoginPage() {
       return;
     }
 
+    const { data: existingReferral, error: existingReferralError } = await supabase
+      .from("referrals")
+      .select("id")
+      .eq("referred_id", userId)
+      .limit(1)
+      .maybeSingle();
+
+    if (existingReferralError) {
+      console.error("[savePendingReferral] Existing referral lookup failed:", existingReferralError, { userId });
+      return;
+    }
+    if (existingReferral) return;
+
     // Capture and lock in reward amount at signup
     const settings = await getRewardSettings();
     const rewardAmount = settings?.reward_value ?? 2000;
@@ -122,6 +135,7 @@ export default function LoginPage() {
     });
 
     if (insertError) {
+      if (insertError.code === "23505") return;
       console.error("[savePendingReferral] Failed to insert referral row:", insertError, {
         code, userId, referrerId: refCode.user_id, rewardAmount,
       });

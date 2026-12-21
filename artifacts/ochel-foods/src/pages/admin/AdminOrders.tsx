@@ -265,7 +265,7 @@ function exportCSV(orders: OrderWithItems[]) {
     "Order ID", "Order Date", "Order Status", "Customer Name", "Phone", "Email",
     "Delivery Address", "Delivery Zone", "Delivery Date", "Delivery Time", "Order Type",
     "Product", "Size", "Extras", "Quantity", "Unit Price (₦)", "Line Total (₦)",
-    "Subtotal (₦)", "Delivery Fee (₦)", "Discount (₦)", "Wallet Used (₦)", "Order Total (₦)",
+    "Subtotal (₦)", "Delivery Fee (₦)", "Promo Discount (₦)", "Wallet Used (₦)", "Order Total (₦)",
     "Promo Code", "Referral Code", "Notes",
   ];
 
@@ -278,13 +278,12 @@ function exportCSV(orders: OrderWithItems[]) {
       ? new Date(o.delivery_date + "T12:00:00").toLocaleDateString("en-GB")
       : "";
 
-    /* Determine order type from address field — pickup orders set address to "Pickup" */
-    const orderType = o.delivery_address?.toLowerCase() === "pickup" ? "Pickup" : "Delivery";
+    const orderType = o.delivery_address?.trim().toLowerCase().startsWith("pick up:") ? "Pickup" : "Delivery";
 
     /* If an order has no items (edge case), still export one row for the order */
     const itemList = items.length > 0 ? items : [null];
 
-    for (const item of itemList) {
+    for (const [index, item] of itemList.entries()) {
       const extrasStr = item
         ? (item.extras ?? []).map((e) => `${e.name} ×${e.quantity}`).join(", ")
         : "";
@@ -309,11 +308,11 @@ function exportCSV(orders: OrderWithItems[]) {
         item?.quantity ?? "",
         unitPrice,
         lineTotal,
-        Number(o.subtotal),
-        Number(o.delivery_fee),
-        Number(o.discount_amount) - Number(o.referral_wallet_used),
-        Number(o.referral_wallet_used),
-        Number(o.total),
+        index === 0 ? Number(o.subtotal) : "",
+        index === 0 ? Number(o.delivery_fee) : "",
+        index === 0 ? Number(o.discount_amount) - Number(o.referral_wallet_used) : "",
+        index === 0 ? Number(o.referral_wallet_used) : "",
+        index === 0 ? Number(o.total) : "",
         o.promo_code ?? "",
         o.referral_code_used ?? "",
         o.special_instructions ?? "",
@@ -779,18 +778,32 @@ export default function AdminOrders() {
   /* Export CSV of all matching orders (across pages) */
   const handleExportCSV = async () => {
     setExporting(true);
+    const progressToastId = toast.loading("Exporting orders...");
     try {
-      const q = buildOrdersQuery("*, order_items(*), delivery_zones(label, price)");
-      const { data, error } = await q.range(0, 4999);
-      if (error) throw error;
-      if (data && data.length > 0) {
-        exportCSV(data as OrderWithItems[]);
-        toast.success(`Exported ${data.length} orders to CSV`);
-      } else {
-        toast.info("No orders found to export");
+      const pageSize = 1000;
+      const allOrders: OrderWithItems[] = [];
+      let from = 0;
+      while (true) {
+        const q = buildOrdersQuery("*, order_items(*), delivery_zones(label, price)")
+          .order("id", { ascending: false });
+        const { data, error } = await q.range(from, from + pageSize - 1);
+        if (error) throw error;
+        const pageOrders = (data ?? []) as unknown as OrderWithItems[];
+        allOrders.push(...pageOrders);
+        toast.loading(`Exporting orders... ${allOrders.length} loaded`, { id: progressToastId });
+        if (pageOrders.length < pageSize) break;
+        from += pageSize;
       }
-    } catch {
-      toast.error("Failed to export orders");
+
+      if (allOrders.length > 0) {
+        exportCSV(allOrders);
+        toast.success(`Exported ${allOrders.length} orders to CSV`, { id: progressToastId });
+      } else {
+        toast.info("No orders found to export", { id: progressToastId });
+      }
+    } catch (error: unknown) {
+      console.error("[AdminOrders] CSV export failed:", error);
+      toast.error("Failed to export orders", { id: progressToastId });
     } finally {
       setExporting(false);
     }
