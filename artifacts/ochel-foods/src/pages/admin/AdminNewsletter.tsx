@@ -33,9 +33,15 @@ export default function AdminNewsletter() {
   };
 
   const handleSend = async () => {
-    if (!subject.trim() || !body.trim()) return toast.error("Subject and body are required");
+    if (!subject.trim() || !body.trim()) {
+      toast.error("Subject and body are required");
+      return;
+    }
     const active = subscribers.filter((s) => s.is_active);
-    if (active.length === 0) return toast.error("No active subscribers");
+    if (active.length === 0) {
+      toast.error("No active subscribers");
+      return;
+    }
     setSending(true);
 
     try {

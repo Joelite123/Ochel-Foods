@@ -26,7 +26,10 @@ export default function AdminDelivery() {
   const openEdit = (z: DBDeliveryZone) => { setEditing(z); setForm({ ...z }); setShowForm(true); };
 
   const handleSave = async () => {
-    if (!form.label || form.price === undefined) return toast.error("Label and price are required");
+    if (!form.label || form.price === undefined) {
+      toast.error("Label and price are required");
+      return;
+    }
     setSaving(true);
     let error;
     if (editing) {
@@ -35,7 +38,10 @@ export default function AdminDelivery() {
       ({ error } = await supabase.from("delivery_zones").insert(form));
     }
     setSaving(false);
-    if (error) return toast.error(error.message);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
     toast.success(editing ? "Zone updated" : "Zone added");
     setShowForm(false);
     load();
@@ -44,7 +50,10 @@ export default function AdminDelivery() {
   const handleDelete = async (id: string) => {
     if (!confirm("Delete this delivery zone?")) return;
     const { error } = await supabase.from("delivery_zones").delete().eq("id", id);
-    if (error) return toast.error(error.message);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
     toast.success("Zone deleted");
     load();
   };

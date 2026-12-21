@@ -93,9 +93,13 @@ export default function AdminPromotions() {
   };
 
   const handleSave = async () => {
-    if (!form.title) return toast.error("Title is required");
+    if (!form.title) {
+      toast.error("Title is required");
+      return;
+    }
     if (form.discount_type === "free_product" && !form.free_product_id) {
-      return toast.error("Please select a free product");
+      toast.error("Please select a free product");
+      return;
     }
     setSaving(true);
     const payload: Partial<DBPromotion> = {
@@ -116,7 +120,10 @@ export default function AdminPromotions() {
       ({ error } = await supabase.from("promotions").insert(payload));
     }
     setSaving(false);
-    if (error) return toast.error(error.message);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
     toast.success(editing ? "Promotion updated" : "Promotion created");
     setShowForm(false);
     load();
@@ -125,7 +132,10 @@ export default function AdminPromotions() {
   const handleDelete = async (id: string) => {
     if (!confirm("Delete this promotion?")) return;
     const { error } = await supabase.from("promotions").delete().eq("id", id);
-    if (error) return toast.error(error.message);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
     toast.success("Promotion deleted");
     load();
   };

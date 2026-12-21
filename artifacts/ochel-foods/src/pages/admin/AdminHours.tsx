@@ -49,9 +49,15 @@ export default function AdminHours() {
   };
 
   const addHoliday = async () => {
-    if (!newHoliday.date || !newHoliday.name) return toast.error("Date and name are required");
+    if (!newHoliday.date || !newHoliday.name) {
+      toast.error("Date and name are required");
+      return;
+    }
     const { error } = await supabase.from("public_holidays").insert(newHoliday);
-    if (error) return toast.error(error.message);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
     toast.success("Holiday added");
     setNewHoliday({ date: "", name: "", is_closed: true });
     load();

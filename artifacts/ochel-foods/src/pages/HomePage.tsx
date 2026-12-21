@@ -347,7 +347,10 @@ function NewsletterSection() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.includes("@")) return toast.error("Enter a valid email");
+    if (!email.includes("@")) {
+      toast.error("Enter a valid email");
+      return;
+    }
     setSubmitting(true);
     try {
       const { error } = await supabase

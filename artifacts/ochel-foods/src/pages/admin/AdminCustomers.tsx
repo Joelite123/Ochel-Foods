@@ -88,7 +88,10 @@ export default function AdminCustomers() {
   const handleAdjustWallet = async () => {
     if (!selected || !adjustAmount) return;
     const amount = Number(adjustAmount);
-    if (isNaN(amount)) return toast.error("Enter a valid amount");
+    if (isNaN(amount)) {
+      toast.error("Enter a valid amount");
+      return;
+    }
     setAdjusting(true);
 
     if (amount > 0) {

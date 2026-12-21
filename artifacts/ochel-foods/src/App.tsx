@@ -40,6 +40,7 @@ import AdminPromotions from "@/pages/admin/AdminPromotions";
 import AdminHours from "@/pages/admin/AdminHours";
 import AdminNewsletter from "@/pages/admin/AdminNewsletter";
 import AdminAnalytics from "@/pages/admin/AdminAnalytics";
+import AdminSurveys from "@/pages/admin/AdminSurveys";
 
 const queryClient = new QueryClient();
 
@@ -169,6 +170,13 @@ function Router() {
         {() => (
           <AdminGuard>
             <AdminLayout><AdminAnalytics /></AdminLayout>
+          </AdminGuard>
+        )}
+      </Route>
+      <Route path="/admin/surveys">
+        {() => (
+          <AdminGuard>
+            <AdminLayout><AdminSurveys /></AdminLayout>
           </AdminGuard>
         )}
       </Route>

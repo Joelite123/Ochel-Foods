@@ -76,7 +76,10 @@ export default function AdminReferrals() {
 
   const updateReferralStatus = async (id: string, status: "rewarded" | "rejected") => {
     const { error } = await supabase.from("referrals").update({ status, rewarded_at: status === "rewarded" ? new Date().toISOString() : null }).eq("id", id);
-    if (error) return toast.error(error.message);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
     toast.success(status === "rewarded" ? "Reward approved & issued" : "Referral rejected");
     loadReferrals();
   };

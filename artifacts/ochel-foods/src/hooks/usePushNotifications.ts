@@ -68,9 +68,10 @@ export function usePushNotifications() {
 
       let subscription = await registration.pushManager.getSubscription();
       if (!subscription) {
+        const applicationServerKey = new Uint8Array(urlBase64ToUint8Array(VAPID_PUBLIC_KEY)).buffer;
         subscription = await registration.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
+          applicationServerKey,
         });
       }
 

@@ -3,7 +3,7 @@ import { Link, useLocation } from "wouter";
 import {
   LayoutDashboard, Package, ShoppingBag, Users, Gift,
   MapPin, Tag, Clock, Mail, BarChart2, Menu, X, LogOut, ChevronRight, Layers,
-  Bell, BellOff, Download,
+  Bell, BellOff, Download, ClipboardList,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNotifications } from "@/contexts/NotificationContext";
@@ -22,6 +22,7 @@ const navItems = [
   { href: "/admin/hours", label: "Operating Hours", icon: Clock, tip: "Set daily hours & holidays" },
   { href: "/admin/newsletter", label: "Newsletter", icon: Mail, tip: "Subscribers & email campaigns" },
   { href: "/admin/analytics", label: "Analytics", icon: BarChart2, tip: "Sales charts & reports" },
+  { href: "/admin/surveys", label: "Surveys", icon: ClipboardList, tip: "Manage surveys & responses" },
 ];
 
 type Props = { children: ReactNode };

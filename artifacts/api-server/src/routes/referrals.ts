@@ -1,7 +1,17 @@
 import { Router, Request, Response } from "express";
 import { supabaseAdmin } from "../lib/supabase.js";
+import { logger } from "../lib/logger.js";
 
 const router = Router();
+
+function normalizePhone(phone?: string | null): string {
+  if (!phone) return "";
+  const digits = phone.replace(/\D/g, "");
+  if (digits.startsWith("234") && digits.length === 13) {
+    return "0" + digits.slice(3);
+  }
+  return digits;
+}
 
 /**
  * POST /api/referrals/reward
@@ -22,15 +32,6 @@ router.post("/reward", async (req: Request, res: Response) => {
   if (orderErr || !order) return res.status(404).json({ error: "Order not found" });
   if (order.status !== "delivered") return res.status(400).json({ error: "Order is not delivered" });
   if (!order.referral_code_used) return res.status(200).json({ message: "No referral code used" });
-
-function normalizePhone(phone?: string | null): string {
-  if (!phone) return "";
-  const digits = phone.replace(/\D/g, "");
-  if (digits.startsWith("234") && digits.length === 13) {
-    return "0" + digits.slice(3);
-  }
-  return digits;
-}
 
 // 2. Find the referral code owner and profile
   const { data: refCode, error: rcErr } = await supabaseAdmin
@@ -154,24 +155,36 @@ function normalizePhone(phone?: string | null): string {
   });
 
   // 8. Update referrer's wallet balance in profile
-  await supabaseAdmin.rpc("increment_wallet", {
-    user_id_param: refCode.user_id,
-    amount_param: rewardAmount,
-  }).catch(() => {
-    // Fallback: manual update if RPC not available
-    supabaseAdmin
+  let walletIncrementError: unknown;
+  try {
+    const { error } = await supabaseAdmin.rpc("increment_wallet", {
+      user_id_param: refCode.user_id,
+      amount_param: rewardAmount,
+    });
+    walletIncrementError = error;
+  } catch (error: unknown) {
+    walletIncrementError = error;
+  }
+
+  if (walletIncrementError) {
+    logger.warn({ err: walletIncrementError, userId: refCode.user_id }, "Wallet RPC failed; using profile update fallback");
+    const { data: profile, error: profileError } = await supabaseAdmin
       .from("profiles")
       .select("referral_wallet_balance")
       .eq("id", refCode.user_id)
-      .single()
-      .then(({ data: p }) => {
-        if (p) {
-          supabaseAdmin.from("profiles").update({
-            referral_wallet_balance: Number(p.referral_wallet_balance) + rewardAmount,
-          }).eq("id", refCode.user_id);
-        }
-      });
-  });
+      .single();
+
+    if (profileError || !profile) {
+      logger.error({ err: profileError, userId: refCode.user_id }, "Wallet fallback profile lookup failed");
+    } else {
+      const { error: walletUpdateError } = await supabaseAdmin.from("profiles").update({
+        referral_wallet_balance: Number(profile.referral_wallet_balance) + rewardAmount,
+      }).eq("id", refCode.user_id);
+      if (walletUpdateError) {
+        logger.error({ err: walletUpdateError, userId: refCode.user_id }, "Wallet fallback profile update failed");
+      }
+    }
+  }
 
   // 9. Update referral code stats
   await supabaseAdmin.from("referral_codes").update({

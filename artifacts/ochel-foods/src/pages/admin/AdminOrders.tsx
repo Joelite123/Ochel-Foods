@@ -615,7 +615,7 @@ export default function AdminOrders() {
       const { data, count, error } = await q.range(from, to);
 
       if (error) throw error;
-      setOrders((data as OrderWithItems[]) ?? []);
+      setOrders((data as unknown as OrderWithItems[]) ?? []);
       setTotalCount(count ?? 0);
     } catch (err) {
       console.error("[AdminOrders] Load error:", err);

@@ -131,12 +131,14 @@ function toBase64(bytes: Uint8Array) {
 }
 
 async function sendToRawBT(bytes: Uint8Array) {
+  const body = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(body).set(bytes);
   try {
     await fetch("http://127.0.0.1:9100/rawbt", {
       method: "POST",
       mode: "no-cors",
       headers: { "Content-Type": "application/octet-stream" },
-      body: bytes,
+      body,
     });
   } catch {}
   try {
@@ -144,7 +146,7 @@ async function sendToRawBT(bytes: Uint8Array) {
       method: "POST",
       mode: "no-cors",
       headers: { "Content-Type": "application/octet-stream" },
-      body: bytes,
+      body,
     });
   } catch {}
 }

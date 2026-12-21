@@ -71,10 +71,16 @@ export default function AdminProducts() {
 
   const addSize = () => {
     const parts = sizeInput.split(",").map((s) => s.trim());
-    if (parts.length < 2) return toast.error("Format: Label, Price (e.g. Small, 7500)");
+    if (parts.length < 2) {
+      toast.error("Format: Label, Price (e.g. Small, 7500)");
+      return;
+    }
     const price = Number(parts[parts.length - 1]);
     const label = parts.slice(0, -1).join(", ");
-    if (isNaN(price)) return toast.error("Price must be a number");
+    if (isNaN(price)) {
+      toast.error("Price must be a number");
+      return;
+    }
     setForm((f) => ({ ...f, sizes: [...(f.sizes || []), { label, price }] }));
     setSizeInput("");
   };
@@ -82,10 +88,16 @@ export default function AdminProducts() {
 
   const addExtra = () => {
     const parts = extraInput.split(",").map((s) => s.trim());
-    if (parts.length < 2) return toast.error("Format: Name, Price (e.g. Extra Cheese, 1000)");
+    if (parts.length < 2) {
+      toast.error("Format: Name, Price (e.g. Extra Cheese, 1000)");
+      return;
+    }
     const price = Number(parts[parts.length - 1]);
     const name = parts.slice(0, -1).join(", ");
-    if (isNaN(price)) return toast.error("Price must be a number");
+    if (isNaN(price)) {
+      toast.error("Price must be a number");
+      return;
+    }
     setForm((f) => ({ ...f, extras: [...(f.extras || []), { name, price }] }));
     setExtraInput("");
   };
@@ -101,7 +113,8 @@ export default function AdminProducts() {
 
   const handleSave = async () => {
     if (!form.name || !form.category_id || !form.base_price) {
-      return toast.error("Name, category and base price are required");
+      toast.error("Name, category and base price are required");
+      return;
     }
     setSaving(true);
     const payload = { ...form, base_price: Number(form.base_price) };
@@ -112,7 +125,10 @@ export default function AdminProducts() {
       ({ error } = await supabase.from("products").insert(payload));
     }
     setSaving(false);
-    if (error) return toast.error(error.message);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
     toast.success(editing ? "Product updated" : "Product added");
     invalidateMenuCache();
     closeForm();
@@ -124,7 +140,10 @@ export default function AdminProducts() {
     setDeleting(id);
     const { error } = await supabase.from("products").delete().eq("id", id);
     setDeleting(null);
-    if (error) return toast.error(error.message);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
     toast.success("Product deleted");
     invalidateMenuCache();
     load();
