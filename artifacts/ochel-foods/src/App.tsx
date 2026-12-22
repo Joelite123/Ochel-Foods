@@ -11,6 +11,7 @@ import { NotificationProvider } from "@/contexts/NotificationContext";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import CartPanel from "@/components/ui/CartPanel";
+import CustomerSurvey from "@/components/ui/CustomerSurvey";
 import FloatingWhatsApp from "@/components/ui/FloatingWhatsApp";
 import NotFound from "@/pages/not-found";
 import HomePage from "@/pages/HomePage";
@@ -73,6 +74,7 @@ function AdminGuard({ children }: { children: React.ReactNode }) {
 }
 
 function PublicLayout({ children }: { children: React.ReactNode }) {
+  const [location] = useLocation();
   useEffect(() => {
     if (sessionStorage.getItem("visit_tracked")) return;
     sessionStorage.setItem("visit_tracked", "1");
@@ -87,6 +89,9 @@ function PublicLayout({ children }: { children: React.ReactNode }) {
       <main className="flex-1">{children}</main>
       <Footer />
       <CartPanel />
+      {["/", "/pizza", "/burgers", "/shawarma", "/finger-foods", "/drinks", "/pastries", "/baked-goodies", "/combos"].includes(location) && (
+        <CustomerSurvey />
+      )}
       <FloatingWhatsApp />
     </div>
   );

@@ -355,11 +355,8 @@ function NewsletterSection() {
     try {
       const { error } = await supabase
         .from("newsletter_subscribers")
-        .upsert(
-          { email: email.toLowerCase(), name: name || null, is_active: true },
-          { onConflict: "email" }
-        );
-      if (error) throw error;
+        .insert({ email: email.toLowerCase(), name: name || null, is_active: true });
+      if (error && error.code !== "23505") throw error;
       setDone(true);
       toast.success("You're subscribed! 🎉");
     } catch {

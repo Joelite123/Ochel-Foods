@@ -616,6 +616,11 @@ export default function CartPanel() {
   const handlePlaceOrder = async () => {
     if (!canCheckout) return;
     setOrderError(null);
+    try {
+      localStorage.setItem("ochel_ordered", "1");
+    } catch (error: unknown) {
+      console.error("[CartPanel] Failed to save ordered flag:", error);
+    }
 
     const snapshotItems = [...items];
     const usedPromo = promoApplied;
@@ -671,6 +676,7 @@ export default function CartPanel() {
 
     // Save the order to DB in the background
     setSavingOrder(true);
+    window.dispatchEvent(new Event("ochel-checkout-started"));
 
     const orderPayload = {
       user_id: user?.id ?? null,
@@ -729,6 +735,8 @@ export default function CartPanel() {
 
     if (user?.id) refreshRewards();
     setSavingOrder(false);
+    window.dispatchEvent(new Event("ochel-checkout-finished"));
+    window.dispatchEvent(new Event("ochel-order-placed"));
   };
 
   const handleProceedToCheckout = async () => {
