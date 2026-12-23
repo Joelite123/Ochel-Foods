@@ -17,6 +17,7 @@ export type CartItem = {
 type CartContextType = {
   items: CartItem[];
   addItem: (item: Omit<CartItem, "id">) => void;
+  updateItem: (id: string, updates: Partial<Omit<CartItem, "id">>) => void;
   removeItem: (id: string) => void;
   updateQuantity: (id: string, quantity: number) => void;
   clearCart: () => void;
@@ -79,7 +80,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
   };
 
   const removeItem = (id: string) => {
-    setItems(items.filter((i) => i.id !== id));
+    setItems((current) => current.filter((i) => i.id !== id));
+  };
+
+  const updateItem = (id: string, updates: Partial<Omit<CartItem, "id">>) => {
+    setItems((current) => current.map((i) => (i.id === id ? { ...i, ...updates } : i)));
   };
 
   const updateQuantity = (id: string, quantity: number) => {
@@ -105,6 +110,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       value={{
         items,
         addItem,
+        updateItem,
         removeItem,
         updateQuantity,
         clearCart,

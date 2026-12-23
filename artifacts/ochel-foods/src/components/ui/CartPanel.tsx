@@ -9,7 +9,7 @@ import {
   Clock, Info, Wallet, Tag, Check, X, MapPin, Bike, Store, Ticket, Copy,
   Calendar,
 } from "lucide-react";
-import { useCart } from "@/contexts/CartContext";
+import { useCart, type CartItem } from "@/contexts/CartContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRewards } from "@/contexts/RewardContext";
 import { DELIVERY_ZONES, formatPrice } from "@/data/menuData";
@@ -49,6 +49,124 @@ type PendingOrder = {
 
 function waitForSaveRetry() {
   return new Promise((resolve) => setTimeout(resolve, SAVE_RETRY_DELAY_MS));
+}
+
+type ProductPriceRow = {
+  id: string;
+  base_price: number;
+  sizes: { label: string; description?: string; price: number }[] | null;
+  extras: { name: string; price: number }[] | null;
+  is_available: boolean;
+};
+
+type ProductSizePrice = NonNullable<ProductPriceRow["sizes"]>[number];
+
+type ComboPriceRow = {
+  id: string;
+  combo_price: number;
+  is_active: boolean;
+};
+
+type CartPriceCheck = {
+  unavailable: CartItem[];
+  updates: { id: string; price: number; extras: NonNullable<CartItem["extras"]> }[];
+  pricesChanged: boolean;
+};
+
+async function checkCartPrices(items: CartItem[]): Promise<CartPriceCheck> {
+  const productIds = [...new Set(items
+    .filter((item) => item.category !== "combos" && item.productId)
+    .map((item) => item.productId))];
+  const comboIds = [...new Set(items
+    .filter((item) => item.category === "combos" && item.productId)
+    .map((item) => item.productId))];
+
+  const [productsResult, combosResult] = await Promise.all([
+    productIds.length
+      ? supabase.from("products").select("id, base_price, sizes, extras, is_available").in("id", productIds)
+      : Promise.resolve({ data: [], error: null }),
+    comboIds.length
+      ? supabase.from("combos").select("id, combo_price, is_active").in("id", comboIds)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (productsResult.error) throw productsResult.error;
+  if (combosResult.error) throw combosResult.error;
+
+  const products = new Map(
+    ((productsResult.data ?? []) as ProductPriceRow[]).map((product) => [product.id, product])
+  );
+  const combos = new Map(
+    ((combosResult.data ?? []) as ComboPriceRow[]).map((combo) => [combo.id, combo])
+  );
+  const unavailable: CartItem[] = [];
+  const updates: CartPriceCheck["updates"] = [];
+  let pricesChanged = false;
+
+  for (const item of items) {
+    if (item.category === "combos") {
+      const combo = combos.get(item.productId);
+      if (!combo?.is_active) {
+        unavailable.push(item);
+      } else if (combo.combo_price !== item.price) {
+        pricesChanged = true;
+        updates.push({ id: item.id, price: combo.combo_price, extras: item.extras ?? [] });
+      }
+      continue;
+    }
+
+    const product = products.get(item.productId);
+    if (!product?.is_available) {
+      unavailable.push(item);
+      continue;
+    }
+
+    const sizeText = item.size?.split(" · ")[0].trim();
+    let selectedSize: ProductSizePrice | undefined;
+    if (sizeText && !sizeText.toLowerCase().endsWith(" crust")) {
+      selectedSize = product.sizes?.find((size) =>
+        `${size.label}${size.description ? ` (${size.description})` : ""}` === sizeText
+      );
+      if (!selectedSize) {
+        unavailable.push(item);
+        continue;
+      }
+    }
+
+    const selectedExtras: NonNullable<CartItem["extras"]> = [];
+    let currentExtrasTotal = 0;
+    let previousExtrasTotal = 0;
+    let extraPriceChanged = false;
+    let missingExtra = false;
+    for (const extra of item.extras ?? []) {
+      const currentExtra = product.extras?.find((candidate) => candidate.name === extra.name);
+      if (!currentExtra) {
+        missingExtra = true;
+        break;
+      }
+      selectedExtras.push({ ...extra, price: currentExtra.price });
+      currentExtrasTotal += currentExtra.price * extra.quantity;
+      previousExtrasTotal += extra.price * extra.quantity;
+      if (currentExtra.price !== extra.price) extraPriceChanged = true;
+    }
+    if (missingExtra) {
+      unavailable.push(item);
+      continue;
+    }
+
+    const currentBasePrice = selectedSize?.price ?? product.base_price;
+    const previousBasePrice = item.price - previousExtrasTotal;
+    const basePriceChanged = currentBasePrice !== previousBasePrice;
+    if (basePriceChanged || extraPriceChanged) {
+      pricesChanged = true;
+      updates.push({
+        id: item.id,
+        price: currentBasePrice + currentExtrasTotal,
+        extras: selectedExtras,
+      });
+    }
+  }
+
+  return { unavailable, updates, pricesChanged };
 }
 
 async function insertWithRetries(
@@ -234,7 +352,7 @@ const BANK_DETAILS = {
 };
 
 export default function CartPanel() {
-  const { items, isCartOpen, setIsCartOpen, removeItem, updateQuantity, addItem, subtotal, total, setDeliveryFee, deliveryFee, clearCart } = useCart();
+  const { items, isCartOpen, setIsCartOpen, removeItem, updateItem, updateQuantity, addItem, subtotal, total, setDeliveryFee, deliveryFee, clearCart } = useCart();
   const { user, profile } = useAuth();
   const { walletBalance, walletApplied, setWalletApplied, refresh: refreshRewards } = useRewards();
   const { byCategory } = useMenuData();
@@ -262,6 +380,40 @@ export default function CartPanel() {
   const [zoneSearch, setZoneSearch] = useState("");
   const [zoneOpen, setZoneOpen] = useState(false);
   const zoneDropdownRef = useRef<HTMLDivElement>(null);
+  const cartOpenCheckRef = useRef(false);
+
+  const checkAndUpdateCart = async (cartItems: CartItem[]) => {
+    setCheckingAvailability(true);
+    try {
+      const result = await checkCartPrices(cartItems);
+      const unavailableIds = new Set(result.unavailable.map((item) => item.id));
+      result.unavailable.forEach((item) => {
+        removeItem(item.id);
+        toast.error(`"${item.name}" is no longer available and has been removed from your cart. Please review your order.`);
+      });
+      result.updates
+        .filter((item) => !unavailableIds.has(item.id))
+        .forEach((item) => updateItem(item.id, { price: item.price, extras: item.extras }));
+      if (result.pricesChanged) toast.info("Some prices were updated");
+      return result.unavailable.length > 0 || result.pricesChanged;
+    } catch (error: unknown) {
+      console.error("[CartPanel] Failed to verify current cart prices:", error);
+      toast.error("Could not verify current prices and availability. Please try again.");
+      return true;
+    } finally {
+      setCheckingAvailability(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isCartOpen) {
+      cartOpenCheckRef.current = false;
+      return;
+    }
+    if (cartOpenCheckRef.current) return;
+    cartOpenCheckRef.current = true;
+    void checkAndUpdateCart(items);
+  }, [isCartOpen, items, updateItem, removeItem, checkAndUpdateCart]);
 
   // Delivery date (YYYY-MM-DD)
   const todayStr = toDateStr(new Date());
@@ -614,7 +766,8 @@ export default function CartPanel() {
 
   /* ── Place order to DB, then open WhatsApp confirmation ── */
   const handlePlaceOrder = async () => {
-    if (!canCheckout) return;
+    if (!canCheckout || checkingAvailability) return;
+    if (await checkAndUpdateCart(items)) return;
     setOrderError(null);
     try {
       localStorage.setItem("ochel_ordered", "1");
@@ -740,72 +893,7 @@ export default function CartPanel() {
   };
 
   const handleProceedToCheckout = async () => {
-    // Split items by type — combos live in the `combos` table, everything else in `products`
-    const regularIds = items
-      .filter((i) => i.category !== "combos" && i.productId)
-      .map((i) => i.productId as string);
-    const comboIds = items
-      .filter((i) => i.category === "combos" && i.productId)
-      .map((i) => i.productId as string);
-
-    if (regularIds.length === 0 && comboIds.length === 0) {
-      setStep("checkout");
-      return;
-    }
-
-    setCheckingAvailability(true);
-    const toRemove: typeof items = [];
-
-    // Check regular products (food, drinks) against the products table.
-    // Only remove items that are EXPLICITLY marked is_available=false in the DB.
-    // Items whose IDs are not found (e.g. legacy static IDs) are left in the cart.
-    if (regularIds.length > 0) {
-      const { data } = await supabase
-        .from("products")
-        .select("id, is_available")
-        .in("id", regularIds);
-      if (data) {
-        const explicitlyUnavailable = new Set(
-          (data as { id: string; is_available: boolean }[])
-            .filter((p) => !p.is_available)
-            .map((p) => p.id)
-        );
-        items
-          .filter((i) => i.category !== "combos" && i.productId && explicitlyUnavailable.has(i.productId))
-          .forEach((i) => toRemove.push(i));
-      }
-    }
-
-    // Check combos against the combos table.
-    // Only remove combos explicitly marked is_active=false in the DB.
-    // Static-data combos (IDs like "combo-1" not in DB) are left in the cart.
-    if (comboIds.length > 0) {
-      const { data } = await supabase
-        .from("combos")
-        .select("id, is_active")
-        .in("id", comboIds);
-      if (data) {
-        const explicitlyInactive = new Set(
-          (data as { id: string; is_active: boolean }[])
-            .filter((c) => !c.is_active)
-            .map((c) => c.id)
-        );
-        items
-          .filter((i) => i.category === "combos" && i.productId && explicitlyInactive.has(i.productId))
-          .forEach((i) => toRemove.push(i));
-      }
-    }
-
-    setCheckingAvailability(false);
-
-    if (toRemove.length > 0) {
-      toRemove.forEach((i) => {
-        removeItem(i.id);
-        toast.error(`"${i.name}" is no longer available and has been removed from your cart.`);
-      });
-      return;
-    }
-
+    if (checkingAvailability || await checkAndUpdateCart(items)) return;
     setStep("checkout");
   };
 
@@ -1404,7 +1492,7 @@ export default function CartPanel() {
                   )}
                   <button
                     onClick={handlePlaceOrder}
-                    disabled={savingOrder}
+                    disabled={savingOrder || checkingAvailability}
                     className="w-full flex items-center justify-center gap-3 bg-green-500 hover:bg-green-600 disabled:opacity-60 text-white font-bold py-4 px-6 rounded-2xl font-[Montserrat] text-base transition-colors shadow-md"
                   >
                     {savingOrder ? (

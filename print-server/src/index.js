@@ -54,6 +54,26 @@ let retryTimer  = null;
 
 const printedIds = new Set();
 
+async function waitForOrderItems(orderId) {
+  const startedAt = Date.now();
+
+  while (Date.now() - startedAt < 20000) {
+    const { data: items, error } = await supabase
+      .from("order_items")
+      .select("*")
+      .eq("order_id", orderId);
+
+    if (error) throw new Error(error.message);
+    if (items?.length) return items;
+
+    const remaining = 20000 - (Date.now() - startedAt);
+    if (remaining <= 0) break;
+    await new Promise(resolve => setTimeout(resolve, Math.min(500, remaining)));
+  }
+
+  return [];
+}
+
 async function handleOrder(order) {
   if (printedIds.has(order.id)) return;
   printedIds.add(order.id);
@@ -62,16 +82,8 @@ async function handleOrder(order) {
   console.log(`\n>>> NEW ORDER #${short} — ${order.customer_name} (${order.customer_phone})`);
 
   try {
-    await new Promise(resolve => setTimeout(resolve, 2000));
-
-    const { data: items, error } = await supabase
-      .from("order_items")
-      .select("*")
-      .eq("order_id", order.id);
-
-    if (error) throw new Error(error.message);
-
-    const receipt = buildReceipt(order, items || []);
+    const items = await waitForOrderItems(order.id);
+    const receipt = buildReceipt(order, items);
     console.log(`    Sending ${receipt.length} bytes to printer...`);
     const ok = printBuffer(printerName, receipt);
 
