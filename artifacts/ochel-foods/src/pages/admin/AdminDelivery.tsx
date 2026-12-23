@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Plus, Pencil, Trash2, X, GripVertical } from "lucide-react";
+import { Plus, Pencil, Trash2, X, GripVertical, Search } from "lucide-react";
 import { supabase, DBDeliveryZone } from "@/lib/supabase";
 import { toast } from "sonner";
 
@@ -12,6 +12,7 @@ export default function AdminDelivery() {
   const [editing, setEditing] = useState<DBDeliveryZone | null>(null);
   const [form, setForm] = useState<Partial<DBDeliveryZone>>(EMPTY);
   const [saving, setSaving] = useState(false);
+  const [search, setSearch] = useState("");
 
   const load = async () => {
     setLoading(true);
@@ -64,6 +65,9 @@ export default function AdminDelivery() {
   };
 
   const field = "w-full border-2 border-gray-200 focus:border-[#E8192C] rounded-xl px-3 py-2 text-sm font-[Montserrat] focus:outline-none";
+  const filteredZones = zones.filter((zone) =>
+    zone.label.toLowerCase().includes(search.trim().toLowerCase())
+  );
 
   return (
     <div className="space-y-4">
@@ -79,15 +83,36 @@ export default function AdminDelivery() {
       </div>
 
       <div className="space-y-3">
+        <div className="relative flex-1 min-w-52">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <input
+            placeholder="Search delivery zones…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full border-2 border-gray-200 focus:border-[#E8192C] rounded-xl px-3 py-2 pl-9 pr-8 text-sm font-[Montserrat] focus:outline-none"
+          />
+          {search && (
+            <button
+              onClick={() => setSearch("")}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
         {loading ? (
           <div className="text-center py-12 text-gray-400 font-[Montserrat]">Loading…</div>
         ) : zones.length === 0 ? (
           <div className="bg-white rounded-2xl border border-gray-100 p-8 text-center text-gray-400 font-[Montserrat]">
             No delivery zones yet. Add your first zone.
           </div>
-        ) : zones.map((z) => (
+        ) : filteredZones.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-gray-100 p-8 text-center text-gray-400 font-[Montserrat]">
+            No zones found
+          </div>
+        ) : filteredZones.map((z) => (
           <div key={z.id} className={`bg-white rounded-2xl border p-4 flex items-center gap-4 transition-all ${z.is_active ? "border-gray-100" : "border-gray-100 opacity-50"}`}>
-            <GripVertical className="w-4 h-4 text-gray-300 flex-shrink-0" />
+            {!search.trim() && <GripVertical className="w-4 h-4 text-gray-300 flex-shrink-0" />}
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <p className="font-chewy text-lg text-gray-800">{z.label}</p>

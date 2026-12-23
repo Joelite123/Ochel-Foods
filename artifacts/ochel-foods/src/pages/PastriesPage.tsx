@@ -2,6 +2,7 @@ import { useState } from "react";
 import { motion } from "framer-motion";
 import { Search } from "lucide-react";
 import { useMenuData } from "@/hooks/useMenuData";
+import { useCategoryNames } from "@/lib/categoryNamesCache";
 import { type Product } from "@/data/menuData";
 import ProductCard from "@/components/ui/ProductCard";
 import CategoryNav from "@/components/layout/CategoryNav";
@@ -10,6 +11,7 @@ import speckleBg from "@assets/O'Chel_Background_1778493177476.png";
 export default function PastriesPage() {
   const [search, setSearch] = useState("");
   const { byCategory, loading } = useMenuData();
+  const categoryNames = useCategoryNames();
   const pastryProducts = byCategory("pastries");
 
   const smallChops = pastryProducts.filter((p) =>
@@ -42,7 +44,7 @@ export default function PastriesPage() {
         <div className="relative z-10 max-w-7xl mx-auto px-4">
           <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }}>
             <span className="font-[Montserrat] text-white/70 text-sm uppercase tracking-widest">Our Menu</span>
-            <h1 className="font-chewy text-5xl md:text-6xl text-white mt-1 mb-3">Pastries</h1>
+            <h1 className="font-chewy text-5xl md:text-6xl text-white mt-1 mb-3">{categoryNames.pastries}</h1>
             <p className="font-[Montserrat] text-white/80 max-w-md mx-auto text-sm">
               Small chops, delicious donuts, and meatpies — perfect for parties and everyday cravings.
             </p>

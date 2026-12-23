@@ -1,7 +1,10 @@
 import { Link } from "wouter";
+import { useCategoryNames } from "@/lib/categoryNamesCache";
 import whiteLogo from "@assets/O'Chel_Logo_White_transparent_1778493177551.png";
 
 export default function Footer() {
+  const categoryNames = useCategoryNames();
+
   return (
     <footer className="bg-[#1a1a1a] text-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
@@ -37,12 +40,12 @@ export default function Footer() {
             <h4 className="font-chewy text-[#FFB800] text-lg mb-4">Menu</h4>
             <ul className="space-y-2 text-sm font-[Montserrat]">
               {[
-                { label: "Pizza", href: "/pizza" },
-                { label: "Burgers & Wraps", href: "/burgers" },
+                { label: "Pizza", href: "/pizza", categoryId: "pizza" },
+                { label: "Burgers & Wraps", href: "/burgers", categoryId: "burgers" },
                 { label: "Shawarma", href: "/shawarma" },
-                { label: "Finger Foods", href: "/finger-foods" },
-                { label: "Pastries", href: "/pastries" },
-                { label: "Baked Goodies", href: "/baked-goodies" },
+                { label: "Finger Foods", href: "/finger-foods", categoryId: "finger-foods" },
+                { label: "Pastries", href: "/pastries", categoryId: "pastries" },
+                { label: "Baked Goodies", href: "/baked-goodies", categoryId: "baked-goodies" },
               ].map((link) => (
                 <li key={link.href}>
                   <Link
@@ -50,7 +53,7 @@ export default function Footer() {
                     data-testid={`footer-link-${link.label.toLowerCase().replace(/\s+/g, "-")}`}
                     className="text-gray-400 hover:text-[#FFB800] transition-colors"
                   >
-                    {link.label}
+                    {link.categoryId ? categoryNames[link.categoryId] ?? link.label : link.label}
                   </Link>
                 </li>
               ))}

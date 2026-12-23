@@ -2,6 +2,12 @@ import { useEffect, useState, useRef } from "react";
 import { Plus, Pencil, Trash2, Search, Upload, X, ChevronDown } from "lucide-react";
 import { supabase, DBProduct, DBCategory } from "@/lib/supabase";
 import { invalidateMenuCache } from "@/hooks/useMenuData";
+import {
+  CATEGORY_NAME_IDS,
+  type CategoryNameMap,
+  updateCategoryNamesCache,
+  useCategoryNames,
+} from "@/lib/categoryNamesCache";
 import { toast } from "sonner";
 
 type FormState = Partial<DBProduct> & { category_id: string };
@@ -24,6 +30,10 @@ export default function AdminProducts() {
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const categoryNames = useCategoryNames();
+  const [showCategoryNames, setShowCategoryNames] = useState(false);
+  const [categoryNameForm, setCategoryNameForm] = useState<CategoryNameMap>({});
+  const [savingCategoryNames, setSavingCategoryNames] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   // Temp string fields for arrays
@@ -54,6 +64,41 @@ export default function AdminProducts() {
     setShowForm(true);
   };
   const closeForm = () => { setShowForm(false); setEditing(null); };
+  const openCategoryNames = () => {
+    setCategoryNameForm({ ...categoryNames });
+    setShowCategoryNames(true);
+  };
+
+  const handleSaveCategoryNames = async () => {
+    const updatedNames: CategoryNameMap = {};
+    for (const id of CATEGORY_NAME_IDS) {
+      const name = categoryNameForm[id]?.trim() ?? "";
+      if (name.length < 1 || name.length > 40) {
+        toast.error(`Category name for ${id} must be 1 to 40 characters`);
+        return;
+      }
+      updatedNames[id] = name;
+    }
+
+    setSavingCategoryNames(true);
+    try {
+      const { error } = await supabase
+        .from("category_names")
+        .upsert(CATEGORY_NAME_IDS.map((id) => ({ id, name: updatedNames[id] })), { onConflict: "id" });
+      if (error) {
+        toast.error(error.message);
+        return;
+      }
+      updateCategoryNamesCache(updatedNames);
+      setShowCategoryNames(false);
+      toast.success("Category names updated");
+    } catch (error: unknown) {
+      console.error("[AdminProducts] Could not save category names:", error);
+      toast.error("Could not save category names");
+    } finally {
+      setSavingCategoryNames(false);
+    }
+  };
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -156,6 +201,8 @@ export default function AdminProducts() {
   });
 
   const field = "w-full border-2 border-gray-200 focus:border-[#E8192C] rounded-xl px-3 py-2 text-sm font-[Montserrat] focus:outline-none";
+  const categoryDisplayName = (category: DBCategory) =>
+    categoryNames[category.slug.replace(/^\/+/, "")] ?? category.name;
 
   return (
     <div className="space-y-4">
@@ -168,8 +215,12 @@ export default function AdminProducts() {
         </div>
         <select value={catFilter} onChange={(e) => setCatFilter(e.target.value)} className={`${field} w-auto`}>
           <option value="all">All Categories</option>
-          {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          {categories.map((c) => <option key={c.id} value={c.id}>{categoryDisplayName(c)}</option>)}
         </select>
+        <button onClick={openCategoryNames}
+          className="border-2 border-gray-200 text-gray-600 px-4 py-2 rounded-xl font-bold font-[Montserrat] text-sm hover:bg-gray-50 transition-colors">
+          Rename categories
+        </button>
         <button onClick={openAdd}
           className="flex items-center gap-2 bg-[#E8192C] text-white px-4 py-2 rounded-xl font-bold font-[Montserrat] text-sm hover:bg-[#c8151f] transition-colors">
           <Plus className="w-4 h-4" /> Add Product
@@ -191,7 +242,10 @@ export default function AdminProducts() {
                 <div className="flex-1 min-w-0">
                   <p className="font-chewy text-base text-gray-900 truncate">{p.name}</p>
                   <p className="text-xs text-gray-400 font-[Montserrat]">
-                    {categories.find((c) => c.id === p.category_id)?.name ?? p.category_id}
+                    {(() => {
+                      const category = categories.find((c) => c.id === p.category_id);
+                      return category ? categoryDisplayName(category) : p.category_id;
+                    })()}
                   </p>
                 </div>
                 <p className="font-chewy text-[#E8192C] text-base whitespace-nowrap">₦{Number(p.base_price).toLocaleString()}</p>
@@ -264,7 +318,7 @@ export default function AdminProducts() {
                   <label className="text-sm font-semibold font-[Montserrat] text-gray-700 block mb-1">Category *</label>
                   <select value={form.category_id || ""} onChange={(e) => setForm((f) => ({ ...f, category_id: e.target.value }))} className={field}>
                     <option value="">Select…</option>
-                    {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    {categories.map((c) => <option key={c.id} value={c.id}>{categoryDisplayName(c)}</option>)}
                   </select>
                 </div>
                 <div>
@@ -357,6 +411,46 @@ export default function AdminProducts() {
               <button onClick={handleSave} disabled={saving}
                 className="flex-1 bg-[#E8192C] text-white py-2.5 rounded-xl font-[Montserrat] font-bold text-sm hover:bg-[#c8151f] disabled:opacity-60">
                 {saving ? "Saving…" : editing ? "Save Changes" : "Add Product"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showCategoryNames && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-start justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg my-4">
+            <div className="flex items-center justify-between p-5 border-b">
+              <h2 className="font-chewy text-xl text-gray-800">Rename Categories</h2>
+              <button onClick={() => setShowCategoryNames(false)}><X className="w-5 h-5 text-gray-400" /></button>
+            </div>
+            <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+              {CATEGORY_NAME_IDS.map((id) => (
+                <div key={id}>
+                  <label className="text-sm font-semibold font-[Montserrat] text-gray-700 block mb-1">
+                    {categoryNames[id]}
+                  </label>
+                  <p className="text-xs text-gray-400 font-[Montserrat] mb-1">ID: {id}</p>
+                  <input
+                    value={categoryNameForm[id] ?? ""}
+                    maxLength={40}
+                    onChange={(event) => setCategoryNameForm((current) => ({
+                      ...current,
+                      [id]: event.target.value,
+                    }))}
+                    className={field}
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="p-5 border-t flex gap-3">
+              <button onClick={() => setShowCategoryNames(false)}
+                className="flex-1 border border-gray-200 text-gray-600 py-2.5 rounded-xl font-[Montserrat] font-semibold text-sm hover:bg-gray-50">
+                Cancel
+              </button>
+              <button onClick={() => void handleSaveCategoryNames()} disabled={savingCategoryNames}
+                className="flex-1 bg-[#E8192C] text-white py-2.5 rounded-xl font-[Montserrat] font-bold text-sm hover:bg-[#c8151f] disabled:opacity-60">
+                {savingCategoryNames ? "Saving…" : "Save Names"}
               </button>
             </div>
           </div>

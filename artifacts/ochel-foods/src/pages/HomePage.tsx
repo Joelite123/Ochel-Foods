@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { Search, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
+import { useCategoryNames } from "@/lib/categoryNamesCache";
 import type { DBCombo } from "@/lib/supabase";
 import { comboDealProducts } from "@/data/menuData";
 import type { ComboProduct } from "@/data/menuData";
@@ -23,6 +24,7 @@ export default function HomePage() {
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const { products, categories, loading: menuLoading } = useMenuData();
+  const categoryNames = useCategoryNames();
 
   // Combos – fetched from Supabase so the admin "Visible on Special Offers page"
   // toggle (is_active) is respected. Falls back to the static list on error.
@@ -140,7 +142,7 @@ export default function HomePage() {
                     : "bg-gray-100 text-gray-600 hover:bg-gray-200"
                 }`}
               >
-                {cat.label}
+                {categoryNames[cat.categorySlug] ?? cat.label}
               </button>
             ))}
           </div>
@@ -295,7 +297,7 @@ export default function HomePage() {
                     ref={(el) => { sectionRefs.current[cat.id] = el; }}
                   >
                     <div className="flex items-center justify-between mb-5">
-                      <h3 className="font-chewy text-3xl text-gray-900">{cat.label}</h3>
+                      <h3 className="font-chewy text-3xl text-gray-900">{categoryNames[cat.categorySlug] ?? cat.label}</h3>
                       <Link
                         href={cat.slug}
                         className="text-[#E8192C] font-semibold font-[Montserrat] text-sm hover:underline"

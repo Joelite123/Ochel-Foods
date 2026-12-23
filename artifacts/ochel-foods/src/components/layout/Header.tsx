@@ -3,22 +3,24 @@ import { Link, useLocation } from "wouter";
 import { ShoppingBag, Menu, X, User, LogOut, LayoutDashboard } from "lucide-react";
 import { useCart } from "@/contexts/CartContext";
 import { useAuth } from "@/contexts/AuthContext";
+import { useCategoryNames } from "@/lib/categoryNamesCache";
 import whiteLogo from "@assets/O'Chel_Logo_White_transparent_1778493177551.png";
 
 const navLinks = [
   { label: "Home", href: "/" },
   { label: "Special Offers", href: "/combos" },
-  { label: "Pizza", href: "/pizza" },
-  { label: "Burgers & Wraps", href: "/burgers" },
-  { label: "Finger Foods", href: "/finger-foods" },
-  { label: "Drinks", href: "/drinks" },
-  { label: "Pastries", href: "/pastries" },
-  { label: "Baked Goodies", href: "/baked-goodies" },
+  { label: "Pizza", href: "/pizza", categoryId: "pizza" },
+  { label: "Burgers & Wraps", href: "/burgers", categoryId: "burgers" },
+  { label: "Finger Foods", href: "/finger-foods", categoryId: "finger-foods" },
+  { label: "Drinks", href: "/drinks", categoryId: "drinks" },
+  { label: "Pastries", href: "/pastries", categoryId: "pastries" },
+  { label: "Baked Goodies", href: "/baked-goodies", categoryId: "baked-goodies" },
   { label: "About", href: "/about" },
 ];
 
 export default function Header() {
   const [location] = useLocation();
+  const categoryNames = useCategoryNames();
   const { items, setIsCartOpen } = useCart();
   const { user, profile, signOut, isAdmin } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -50,7 +52,7 @@ export default function Header() {
                       : "text-white hover:bg-white/20"
                   }`}
                 >
-                  {link.label}
+                  {link.categoryId ? categoryNames[link.categoryId] ?? link.label : link.label}
                 </Link>
               ))}
             </nav>
@@ -163,7 +165,7 @@ export default function Header() {
                       : "text-white hover:bg-white/20"
                   }`}
                 >
-                  {link.label}
+                  {link.categoryId ? categoryNames[link.categoryId] ?? link.label : link.label}
                 </Link>
               ))}
               <hr className="border-white/20 my-2" />

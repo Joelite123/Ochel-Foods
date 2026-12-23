@@ -2,6 +2,7 @@ import { useState } from "react";
 import { motion } from "framer-motion";
 import { Search } from "lucide-react";
 import { useMenuData } from "@/hooks/useMenuData";
+import { useCategoryNames } from "@/lib/categoryNamesCache";
 import ProductCard from "@/components/ui/ProductCard";
 import CategoryNav from "@/components/layout/CategoryNav";
 import speckleBg from "@assets/O'Chel_Background_1778493177476.png";
@@ -9,6 +10,7 @@ import speckleBg from "@assets/O'Chel_Background_1778493177476.png";
 export default function PizzaPage() {
   const [search, setSearch] = useState("");
   const { byCategory, loading } = useMenuData();
+  const categoryNames = useCategoryNames();
   const pizzaProducts = byCategory("pizza");
 
   const filtered = search
@@ -30,7 +32,7 @@ export default function PizzaPage() {
         <div className="relative z-10 max-w-7xl mx-auto px-4">
           <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }}>
             <span className="font-[Montserrat] text-white/70 text-sm uppercase tracking-widest">Our Menu</span>
-            <h1 className="font-chewy text-5xl md:text-6xl text-white mt-1 mb-3">Pizza</h1>
+            <h1 className="font-chewy text-5xl md:text-6xl text-white mt-1 mb-3">{categoryNames.pizza}</h1>
             <p className="font-[Montserrat] text-white/80 max-w-md mx-auto text-sm">
               Hand-crafted pizzas with bold, savory flavors. Choose your size and customize your toppings.
             </p>

@@ -1,13 +1,14 @@
 import { Link } from "wouter";
+import { useCategoryNames } from "@/lib/categoryNamesCache";
 
 const navItems = [
   { label: "Special Offers", href: "/combos" },
-  { label: "Pizza", href: "/pizza" },
-  { label: "Burgers & Wraps", href: "/burgers" },
-  { label: "Finger Foods", href: "/finger-foods" },
-  { label: "Drinks", href: "/drinks" },
-  { label: "Pastries", href: "/pastries" },
-  { label: "Baked Goodies", href: "/baked-goodies" },
+  { label: "Pizza", href: "/pizza", categoryId: "pizza" },
+  { label: "Burgers & Wraps", href: "/burgers", categoryId: "burgers" },
+  { label: "Finger Foods", href: "/finger-foods", categoryId: "finger-foods" },
+  { label: "Drinks", href: "/drinks", categoryId: "drinks" },
+  { label: "Pastries", href: "/pastries", categoryId: "pastries" },
+  { label: "Baked Goodies", href: "/baked-goodies", categoryId: "baked-goodies" },
 ];
 
 interface CategoryNavProps {
@@ -15,6 +16,8 @@ interface CategoryNavProps {
 }
 
 export default function CategoryNav({ current }: CategoryNavProps) {
+  const categoryNames = useCategoryNames();
+
   return (
     <div className="sticky top-16 md:top-[70px] z-40 bg-white border-b border-gray-100 shadow-sm">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -30,7 +33,7 @@ export default function CategoryNav({ current }: CategoryNavProps) {
                   : "bg-gray-100 text-gray-600 hover:bg-gray-200"
               }`}
             >
-              {item.label}
+              {item.categoryId ? categoryNames[item.categoryId] ?? item.label : item.label}
             </Link>
           ))}
         </div>
