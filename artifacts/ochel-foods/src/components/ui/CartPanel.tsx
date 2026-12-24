@@ -12,7 +12,7 @@ import {
 import { useCart, type CartItem } from "@/contexts/CartContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRewards } from "@/contexts/RewardContext";
-import { DELIVERY_ZONES, formatPrice } from "@/data/menuData";
+import { DELIVERY_ZONES, formatPrice, allProducts as staticProducts } from "@/data/menuData";
 import { useMenuData } from "@/hooks/useMenuData";
 import { toast } from "sonner";
 
@@ -53,6 +53,7 @@ function waitForSaveRetry() {
 
 type ProductPriceRow = {
   id: string;
+  name: string;
   base_price: number;
   sizes: { label: string; description?: string; price: number }[] | null;
   extras: { name: string; price: number }[] | null;
@@ -68,7 +69,7 @@ type ComboPriceRow = {
 };
 
 type CartPriceCheck = {
-  unavailable: CartItem[];
+  unavailable: { item: CartItem; reason: string }[];
   updates: { id: string; price: number; extras: NonNullable<CartItem["extras"]> }[];
   pricesChanged: boolean;
 };
@@ -83,7 +84,7 @@ async function checkCartPrices(items: CartItem[]): Promise<CartPriceCheck> {
 
   const [productsResult, combosResult] = await Promise.all([
     productIds.length
-      ? supabase.from("products").select("id, base_price, sizes, extras, is_available").in("id", productIds)
+      ? supabase.from("products").select("id, name, base_price, sizes, extras, is_available").in("id", productIds)
       : Promise.resolve({ data: [], error: null }),
     comboIds.length
       ? supabase.from("combos").select("id, combo_price, is_active").in("id", comboIds)
@@ -98,15 +99,17 @@ async function checkCartPrices(items: CartItem[]): Promise<CartPriceCheck> {
   const combos = new Map(
     ((combosResult.data ?? []) as ComboPriceRow[]).map((combo) => [combo.id, combo])
   );
-  const unavailable: CartItem[] = [];
+  const unavailable: CartPriceCheck["unavailable"] = [];
   const updates: CartPriceCheck["updates"] = [];
   let pricesChanged = false;
 
   for (const item of items) {
     if (item.category === "combos") {
       const combo = combos.get(item.productId);
-      if (!combo?.is_active) {
-        unavailable.push(item);
+      if (!combo) {
+        unavailable.push({ item, reason: "combo is missing" });
+      } else if (!combo.is_active) {
+        unavailable.push({ item, reason: "combo is inactive" });
       } else if (combo.combo_price !== item.price) {
         pricesChanged = true;
         updates.push({ id: item.id, price: combo.combo_price, extras: item.extras ?? [] });
@@ -115,19 +118,27 @@ async function checkCartPrices(items: CartItem[]): Promise<CartPriceCheck> {
     }
 
     const product = products.get(item.productId);
-    if (!product?.is_available) {
-      unavailable.push(item);
+    if (!product) {
+      unavailable.push({ item, reason: "product is missing" });
+      continue;
+    }
+    if (!product.is_available) {
+      unavailable.push({ item, reason: "product is unavailable" });
       continue;
     }
 
     const sizeText = item.size?.split(" · ")[0].trim();
     let selectedSize: ProductSizePrice | undefined;
-    if (sizeText && !sizeText.toLowerCase().endsWith(" crust")) {
+    if (product.sizes?.length) {
+      if (!sizeText) {
+        console.warn("[cart-check]", item.name, "selected size is missing from the cart line");
+        continue;
+      }
       selectedSize = product.sizes?.find((size) =>
         `${size.label}${size.description ? ` (${size.description})` : ""}` === sizeText
       );
       if (!selectedSize) {
-        unavailable.push(item);
+        console.warn("[cart-check]", item.name, "selected size does not match current product sizes");
         continue;
       }
     }
@@ -136,11 +147,11 @@ async function checkCartPrices(items: CartItem[]): Promise<CartPriceCheck> {
     let currentExtrasTotal = 0;
     let previousExtrasTotal = 0;
     let extraPriceChanged = false;
-    let missingExtra = false;
+    let hasUnmatchedExtra = false;
     for (const extra of item.extras ?? []) {
       const currentExtra = product.extras?.find((candidate) => candidate.name === extra.name);
       if (!currentExtra) {
-        missingExtra = true;
+        hasUnmatchedExtra = true;
         break;
       }
       selectedExtras.push({ ...extra, price: currentExtra.price });
@@ -148,12 +159,19 @@ async function checkCartPrices(items: CartItem[]): Promise<CartPriceCheck> {
       previousExtrasTotal += extra.price * extra.quantity;
       if (currentExtra.price !== extra.price) extraPriceChanged = true;
     }
-    if (missingExtra) {
-      unavailable.push(item);
+    if (hasUnmatchedExtra) {
+      console.warn("[cart-check]", item.name, "an extra does not match current product extras");
       continue;
     }
 
-    const currentBasePrice = selectedSize?.price ?? product.base_price;
+    const crustLabel = item.size?.split(" · ").pop()?.replace(/\s+crust$/i, "").trim();
+    const staticProduct = staticProducts.find((candidate) =>
+      candidate.id === item.productId || candidate.name === product.name
+    );
+    const crustPriceAdd = crustLabel
+      ? staticProduct?.crusts?.find((crust) => crust.label === crustLabel)?.priceAdd ?? 0
+      : 0;
+    const currentBasePrice = (selectedSize?.price ?? product.base_price) + crustPriceAdd;
     const previousBasePrice = item.price - previousExtrasTotal;
     const basePriceChanged = currentBasePrice !== previousBasePrice;
     if (basePriceChanged || extraPriceChanged) {
@@ -373,6 +391,7 @@ export default function CartPanel() {
   const [orderError, setOrderError] = useState<string | null>(null);
   const [savedOrderId, setSavedOrderId] = useState<string | null>(null);
   const [savedFinalTotal, setSavedFinalTotal] = useState(0);
+  const [whatsAppFallbackUrl, setWhatsAppFallbackUrl] = useState<string | null>(null);
   const [checkingAvailability, setCheckingAvailability] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [summaryExpanded, setSummaryExpanded] = useState(false);
@@ -386,8 +405,9 @@ export default function CartPanel() {
     setCheckingAvailability(true);
     try {
       const result = await checkCartPrices(cartItems);
-      const unavailableIds = new Set(result.unavailable.map((item) => item.id));
-      result.unavailable.forEach((item) => {
+      const unavailableIds = new Set(result.unavailable.map(({ item }) => item.id));
+      result.unavailable.forEach(({ item, reason }) => {
+        console.warn("[cart-check] removed", item.name, reason);
         removeItem(item.id);
         toast.error(`"${item.name}" is no longer available and has been removed from your cart. Please review your order.`);
       });
@@ -766,8 +786,16 @@ export default function CartPanel() {
 
   /* ── Place order to DB, then open WhatsApp confirmation ── */
   const handlePlaceOrder = async () => {
-    if (!canCheckout || checkingAvailability) return;
-    if (await checkAndUpdateCart(items)) return;
+    const waTab = window.open("about:blank", "_blank");
+    setWhatsAppFallbackUrl(null);
+    if (!canCheckout || checkingAvailability) {
+      waTab?.close();
+      return;
+    }
+    if (await checkAndUpdateCart(items)) {
+      waTab?.close();
+      return;
+    }
     setOrderError(null);
     try {
       localStorage.setItem("ochel_ordered", "1");
@@ -814,11 +842,13 @@ export default function CartPanel() {
       `${discountLine}\n` +
       `*Total Paid: \u20a6${finalTotal.toLocaleString("en-NG")}*`;
 
-    window.open(
-      `https://wa.me/2349056351651?text=${encodeURIComponent(waMessage)}`,
-      "_blank",
-      "noopener,noreferrer"
-    );
+    const whatsappUrl = `https://wa.me/2349056351651?text=${encodeURIComponent(waMessage)}`;
+    if (waTab) {
+      waTab.location.href = whatsappUrl;
+      setWhatsAppFallbackUrl(null);
+    } else {
+      setWhatsAppFallbackUrl(whatsappUrl);
+    }
 
     // Close the cart immediately — user is already on WhatsApp
     clearCart();
@@ -890,6 +920,12 @@ export default function CartPanel() {
     setSavingOrder(false);
     window.dispatchEvent(new Event("ochel-checkout-finished"));
     window.dispatchEvent(new Event("ochel-order-placed"));
+    if (!waTab) {
+      setSavedOrderId(orderId);
+      setSavedFinalTotal(finalTotal);
+      setStep("success");
+      setIsCartOpen(true);
+    }
   };
 
   const handleProceedToCheckout = async () => {
@@ -1596,6 +1632,16 @@ export default function CartPanel() {
 
                 {/* Payment section */}
                 <div className="px-5 pt-5 pb-2">
+                  {whatsAppFallbackUrl && (
+                    <a
+                      href={whatsAppFallbackUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block w-full bg-green-500 hover:bg-green-600 text-center text-white font-bold py-3 px-6 rounded-xl font-[Montserrat] transition-colors mb-5"
+                    >
+                      Send order on WhatsApp
+                    </a>
+                  )}
                   <div className="bg-amber-50 border border-amber-100 rounded-2xl px-4 py-4 mb-5">
                     <p className="text-xs font-bold font-[Montserrat] text-amber-800 uppercase tracking-wide mb-2">
                       Complete your payment
@@ -1666,7 +1712,7 @@ export default function CartPanel() {
               {/* Footer */}
               <div className="border-t border-gray-100 bg-gray-50 px-5 py-4 flex-shrink-0">
                 <button
-                  onClick={() => { setStep("cart"); setSavedOrderId(null); setIsCartOpen(false); }}
+                  onClick={() => { setStep("cart"); setSavedOrderId(null); setWhatsAppFallbackUrl(null); setIsCartOpen(false); }}
                   className="w-full bg-[#E8192C] hover:bg-[#c8151f] text-white font-bold py-3 px-6 rounded-xl font-[Montserrat] transition-colors mb-2"
                 >
                   Return to Menu
